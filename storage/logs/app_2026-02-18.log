@@ -1,0 +1,9 @@
+[2026-02-18 13:34:02] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin","error":"Usuario o contraseña incorrectos"}
+[2026-02-18 13:34:56] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin","error":"Usuario o contraseña incorrectos"}
+[2026-02-18 13:35:04] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin","error":"Usuario o contraseña incorrectos"}
+[2026-02-18 13:35:19] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin","error":"Usuario o contraseña incorrectos"}
+[2026-02-18 13:35:50] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin","error":"Usuario o contraseña incorrectos"}
+[2026-02-18 13:36:34] [WARNING] [User:guest] [IP:::1] Usuario bloqueado por intentos fallidos {"username":"admin","attempts":5}
+[2026-02-18 13:36:34] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin","error":"Demasiados intentos fallidos. Intenta nuevamente en 15 minutos."}
+[2026-02-18 13:37:13] [WARNING] [User:guest] [IP:::1] Usuario bloqueado por intentos fallidos {"username":"admin","attempts":5}
+[2026-02-18 13:37:13] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin","error":"Demasiados intentos fallidos. Intenta nuevamente en 15 minutos."}
