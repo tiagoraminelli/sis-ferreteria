@@ -43,7 +43,7 @@ $categorias = $pdo->query("SELECT * FROM categorias ORDER BY nombre")->fetchAll(
 $unidades = $pdo->query("SELECT * FROM unidades_medida ORDER BY nombre")->fetchAll();
 
 // Listado completo de productos para el Select2 (Actualización masiva)
-$all_products_list = $pdo->query("SELECT id, nombre, precio FROM productos WHERE deleted_at IS NULL ORDER BY nombre ASC")->fetchAll();
+$all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, margen_ganancia FROM productos WHERE deleted_at IS NULL ORDER BY nombre ASC")->fetchAll();
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -323,7 +323,7 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio FROM productos WHERE
                     <select id="bulk_product_select" name="product_ids[]" multiple="multiple" class="w-full" required>
                         <?php foreach ($all_products_list as $tp): ?>
                             <option value="<?php echo $tp['id']; ?>">
-                                <?php echo htmlspecialchars($tp['nombre']); ?> (Act: $<?php echo number_format($tp['precio'], 2); ?>)
+                                <?php echo htmlspecialchars($tp['nombre']); ?> (Costo: $<?php echo number_format($tp['precio_costo'] ?? 0, 2); ?> | Venta: $<?php echo number_format($tp['precio'], 2); ?> | Margen: <?php echo number_format($tp['margen_ganancia'] ?? 0, 2); ?>%)
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -334,6 +334,7 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio FROM productos WHERE
                         <label class="block text-sm font-bold text-gray-700 mb-2">Tipo de Ajuste</label>
                         <select name="mode" class="w-full border-gray-300 rounded-lg p-2 shadow-sm border">
                             <option value="replace">Reemplazar precio</option>
+                            <option value="replace_cost">Reemplazar costo</option>
                             <option value="margin">Calcular desde costo + margen</option>
                             <option value="set_margin">Actualizar margen (%) del costo</option>
                             <option value="percentage">Actualizar precio en base a un %</option>

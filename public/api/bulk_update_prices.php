@@ -70,6 +70,19 @@ try {
 
         break;
 
+
+        // 5️⃣ Reemplazar costo
+        case 'replace_cost':
+
+            $sql = "UPDATE productos
+                    SET precio_costo = ?,
+                        updated_at = NOW()
+                    WHERE id IN ($placeholders)";
+
+            $params = array_merge([$value], $product_ids);
+
+        break;
+
         default:
             throw new Exception("Modo inválido");
     }
