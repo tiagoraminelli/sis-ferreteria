@@ -253,6 +253,10 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio FROM productos WHERE
                             <input type="text" name="codigo_barra" id="prodCodigo" class="w-full border p-2 rounded font-mono">
                         </div>
                         <div>
+                            <label class="block text-xs font-bold text-gray-500 uppercase">Descripción</label>
+                            <textarea name="descripcion" id="prodDescripcion" rows="3" class="w-full border p-2 rounded text-sm"></textarea>
+                        </div>
+                        <div>
                             <label class="block text-xs font-bold text-gray-500 uppercase">Categoría *</label>
                             <select name="categoria_id" id="prodCategoria" required class="w-full border p-2 rounded">
                                 <?php foreach ($categorias as $c): ?>
@@ -332,6 +336,7 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio FROM productos WHERE
                             <option value="replace">Reemplazar precio</option>
                             <option value="margin">Calcular desde costo + margen</option>
                             <option value="set_margin">Actualizar margen (%) del costo</option>
+                            <option value="percentage">Actualizar precio en base a un %</option>
                         </select>
                     </div>
                     <div>
@@ -384,6 +389,7 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio FROM productos WHERE
                 btn.name = 'update_product';
                 document.getElementById('prodId').value = product.id;
                 document.getElementById('prodNombre').value = product.nombre;
+                document.getElementById('prodDescripcion').value = product.descripcion;
                 document.getElementById('prodCodigo').value = product.codigo_barra || '';
                 document.getElementById('prodCategoria').value = product.categoria_id;
                 document.getElementById('prodCosto').value = product.precio_costo;

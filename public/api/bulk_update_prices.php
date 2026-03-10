@@ -58,6 +58,18 @@ try {
 
         break;
 
+        // 4️⃣ Actualizar precio en base a un %
+        case 'percentage':
+
+            $sql = "UPDATE productos
+                    SET precio = precio * (1 + (?/100)),
+                        updated_at = NOW()
+                    WHERE id IN ($placeholders)";
+
+            $params = array_merge([$value], $product_ids);
+
+        break;
+
         default:
             throw new Exception("Modo inválido");
     }
