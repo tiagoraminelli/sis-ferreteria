@@ -28,6 +28,12 @@ if (isset($_GET['msg'])) {
     $message = $productManager->getMessage();
 }
 
+// Procesar la eliminación de un producto
+if (isset($_GET['delete_id']) && $can_manage_products) {
+    $productManager->deleteProduct($_GET['delete_id']);
+    $message = $productManager->getMessage();
+}
+
 // Configurar filtros y paginación
 $show_deleted = isset($_GET['show_deleted']) && $_GET['show_deleted'] == '1' && $is_admin;
 $search = $_GET['q'] ?? '';
@@ -42,8 +48,8 @@ $pagination = $productRepo->getPaginationInfo();
 $categorias = $pdo->query("SELECT * FROM categorias ORDER BY nombre")->fetchAll();
 $unidades = $pdo->query("SELECT * FROM unidades_medida ORDER BY nombre")->fetchAll();
 
-// Listado completo de productos para el Select2 (Actualización masiva)
-$all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, margen_ganancia FROM productos WHERE deleted_at IS NULL ORDER BY nombre ASC")->fetchAll();
+// Listado completo de productos para el Select2 (Actualización masiva) - AGREGADO stock
+$all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, margen_ganancia, stock FROM productos WHERE deleted_at IS NULL ORDER BY nombre ASC")->fetchAll();
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -97,11 +103,111 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, marge
             border: 1px solid #d1d5db;
             border-radius: 0.5rem;
             padding: 4px;
+            max-height: 120px;
+            overflow-y: auto;
         }
 
         .select2-container {
-            width: 100% !important;
+            max-width: fit-content !important;
             z-index: 9999;
+        }
+
+        /* Estilos para el dropdown de Select2 */
+        .select2-dropdown {
+            z-index: 10000 !important;
+            border-radius: 0.5rem !important;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            border: 1px solid #f59e0b !important;
+        }
+
+        .select2-results__option {
+            padding: 8px 12px !important;
+            border-bottom: 1px solid #f3f4f6;
+            font-size: 0.875rem;
+        }
+
+        .select2-results__option:last-child {
+            border-bottom: none;
+        }
+
+        .select2-results__option--highlighted {
+            background-color: #fef3c7 !important;
+            color: #92400e !important;
+        }
+
+        .select2-results__option[aria-selected=true] {
+            background-color: #f59e0b !important;
+            color: white !important;
+        }
+
+        .select2-selection__choice {
+            background-color: #fef3c7 !important;
+            border-color: #f59e0b !important;
+            color: #92400e !important;
+            border-radius: 0.375rem !important;
+            padding: 4px 10px !important;
+            margin: 2px !important;
+            font-size: 0.875rem;
+        }
+
+        .select2-selection__choice__remove {
+            color: #92400e !important;
+            margin-right: 6px !important;
+            font-weight: bold;
+        }
+
+        .select2-selection__choice__remove:hover {
+            background-color: #f59e0b !important;
+            color: white !important;
+        }
+
+        /* Scroll personalizado */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 10px;
+        }
+
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #f59e0b;
+            border-radius: 10px;
+        }
+
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: #d97706;
+        }
+
+        /* Estilos para las secciones del modal bulk */
+        .price-section {
+            border: 1px solid #fed7aa;
+            background-color: #fff7ed;
+            border-radius: 0.5rem;
+            padding: 1rem;
+        }
+
+        .stock-section {
+            border: 1px solid #bfdbfe;
+            background-color: #eff6ff;
+            border-radius: 0.5rem;
+            padding: 1rem;
+        }
+
+        .section-title {
+            font-weight: bold;
+            margin-bottom: 0.75rem;
+            display: flex;
+            align-items: center;
+        }
+
+        .price-title {
+            color: #9a3412;
+        }
+
+        .stock-title {
+            color: #1e40af;
         }
     </style>
 </head>
@@ -128,8 +234,11 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, marge
                             </option>
                         <?php endforeach; ?>
                     </select>
+                    
 
-                    <button type="submit" class="bg-gray-200 px-3 py-1 rounded hover:bg-gray-300 text-gray-600">
+                    
+
+                    <button type="submit" class="bg-gray-200 px-3 py-1 rounded hover:bg-gray-300 text-gray-600"> Buscar
                         <i class="fas fa-search"></i>
                     </button>
                 </div>
@@ -231,6 +340,7 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, marge
         <?php endif; ?>
     </div>
 
+    <!-- Modal de Producto (Nuevo/Editar) -->
     <div id="productModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-gray-900 bg-opacity-60" onclick="closeModal()"></div>
         <div class="bg-white rounded-xl shadow-2xl w-full max-w-3xl z-10 overflow-hidden transform transition-all">
@@ -307,51 +417,115 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, marge
         </div>
     </div>
 
+    <!-- Modal de Actualización Masiva (MEJORADO - CON PRECIO Y STOCK SEPARADOS) -->
     <div id="bulkUpdateModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-black bg-opacity-60" onclick="closeBulkUpdateModal()"></div>
-        <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl z-10 overflow-hidden transform transition-all">
-            <div class="bg-orange-600 text-white px-6 py-4 flex justify-between items-center">
-                <h3 class="text-lg font-bold"><i class="fas fa-layer-group mr-2"></i>Ajuste Masivo de Precios</h3>
-                <button onclick="closeBulkUpdateModal()" class="text-white hover:text-gray-200"><i class="fas fa-times"></i></button>
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl z-10 overflow-hidden transform transition-all max-h-[90vh] flex flex-col">
+            <!-- Header fijo -->
+            <div class="bg-orange-600 text-white px-6 py-4 flex justify-between items-center flex-shrink-0">
+                <h3 class="text-lg font-bold"><i class="fas fa-layer-group mr-2"></i>Ajuste Masivo</h3>
+                <button onclick="closeBulkUpdateModal()" class="text-white hover:text-gray-200 transition-colors">
+                    <i class="fas fa-times"></i>
+                </button>
             </div>
 
-            <form action="api/bulk_update_prices.php" method="POST" class="p-6 space-y-6">
-                <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+            <!-- Contenido scrolleable -->
+            <div class="overflow-y-auto flex-grow p-6 custom-scroll">
+                <form action="api/bulk_update_prices.php" method="POST" class="space-y-5">
+                    <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
 
-                <div>
-                    <label class="block text-sm font-bold text-gray-700 mb-2">Seleccione los Productos</label>
-                    <select id="bulk_product_select" name="product_ids[]" multiple="multiple" class="w-full" required>
-                        <?php foreach ($all_products_list as $tp): ?>
-                            <option value="<?php echo $tp['id']; ?>">
-                                <?php echo htmlspecialchars($tp['nombre']); ?> (Costo: $<?php echo number_format($tp['precio_costo'] ?? 0, 2); ?> | Venta: $<?php echo number_format($tp['precio'], 2); ?> | Margen: <?php echo number_format($tp['margen_ganancia'] ?? 0, 2); ?>%)
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Selector de productos mejorado -->
                     <div>
-                        <label class="block text-sm font-bold text-gray-700 mb-2">Tipo de Ajuste</label>
-                        <select name="mode" class="w-full border-gray-300 rounded-lg p-2 shadow-sm border">
-                            <option value="replace">Reemplazar precio</option>
-                            <option value="replace_cost">Reemplazar costo</option>
-                            <option value="margin">Calcular desde costo + margen</option>
-                            <option value="set_margin">Actualizar margen (%) del costo</option>
-                            <option value="percentage">Actualizar precio en base a un %</option>
+                        <label class="block text-sm font-bold text-gray-700 mb-2 flex items-center">
+                            <i class="fas fa-boxes mr-2 text-orange-500"></i>
+                            Seleccione los Productos
+                        </label>
+                        <select id="bulk_product_select" name="product_ids[]" multiple="multiple" class="w-full" required>
+                            <?php foreach ($all_products_list as $tp): ?>
+                                <option value="<?php echo $tp['id']; ?>">
+                                    <?php echo htmlspecialchars($tp['nombre']); ?> | Costo: $<?php echo number_format($tp['precio_costo'] ?? 0, 2); ?> | Venta: $<?php echo number_format($tp['precio'], 2); ?> | Stock: <?php echo number_format($tp['stock'] ?? 0, 2); ?> | Margen: <?php echo number_format($tp['margen_ganancia'] ?? 0, 2); ?>%
+                                </option>
+                            <?php endforeach; ?>
                         </select>
+                        <p class="text-xs text-gray-500 mt-2 flex items-center bg-gray-50 p-2 rounded">
+                            <i class="fas fa-info-circle mr-2 text-orange-500"></i>
+                            <span><strong>Ctrl+Click</strong> para selección múltiple. Ya seleccionados: <span id="selectedCount">0</span> productos</span>
+                        </p>
                     </div>
-                    <div>
-                        <label class="block text-sm font-bold text-gray-700 mb-2">Valor (Eje: 10 o -5)</label>
-                        <input type="number" name="value" step="0.01" required
-                            class="w-full border-gray-300 rounded-lg p-2 shadow-sm border">
-                    </div>
-                </div>
 
-                <div class="flex justify-end gap-3 pt-6 border-t">
-                    <button type="button" onclick="closeBulkUpdateModal()" class="px-4 py-2 text-gray-500 font-medium">Cancelar</button>
-                    <button type="submit" class="bg-orange-600 text-white px-8 py-2 rounded-lg font-bold hover:bg-orange-700 shadow-lg">Actualizar Seleccionados</button>
-                </div>
-            </form>
+                    <!-- SECCIÓN PRECIOS -->
+                    <div class="price-section">
+                        <h4 class="section-title price-title">
+                            <i class="fas fa-tag mr-2"></i>AJUSTE DE PRECIOS
+                        </h4>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-bold text-gray-700 mb-2">Tipo de Ajuste</label>
+                                <select name="price_mode" class="w-full border-gray-300 rounded-lg p-2.5 shadow-sm border focus:ring-2 focus:ring-orange-500">
+                                    <option value="">-- Sin cambios --</option>
+                                    <option value="percentage">Ajuste porcentual desde el precio</option>
+                                    <option value="replace">Reemplazar precio venta</option>
+                                    <option value="replace_cost">Reemplazar costo</option>
+                                    <option value="margin">Calcular desde costo + margen</option>
+                                    <option value="set_margin">Actualizar margen %</option>
+
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-bold text-gray-700 mb-2">Valor</label>
+                                <input type="number" name="price_value" step="0.01"
+                                    class="w-full border-gray-300 rounded-lg p-2.5 shadow-sm border focus:ring-2 focus:ring-orange-500"
+                                    placeholder="Ej: 10, -5">
+                                <p class="text-xs text-gray-500 mt-1">Positivo para aumentar, negativo para disminuir</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SECCIÓN STOCK -->
+                    <div class="stock-section">
+                        <h4 class="section-title stock-title">
+                            <i class="fas fa-cubes mr-2"></i>AJUSTE DE STOCK
+                        </h4>
+                        
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-bold text-gray-700 mb-2">Tipo de Ajuste</label>
+                                <select name="stock_mode" class="w-full border-gray-300 rounded-lg p-2.5 shadow-sm border focus:ring-2 focus:ring-blue-500">
+                                    <option value="">-- Sin cambios --</option>
+                                    <option value="replace"> Reemplazar stock</option>
+                                    <option value="add"> Agregar cantidad</option>
+                                    <option value="subtract"> Restar cantidad</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-bold text-gray-700 mb-2">Valor</label>
+                                <input type="number" name="stock_value" step="0.01"
+                                    class="w-full border-gray-300 rounded-lg p-2.5 shadow-sm border focus:ring-2 focus:ring-blue-500"
+                                    placeholder="Ej: 10, -5">
+                                <p class="text-xs text-gray-500 mt-1">Usar positivo para aumentar</p>
+                            </div>
+                        </div>
+                        
+                        <div class="mt-3 text-xs text-gray-600 flex items-center">
+                            <i class="fas fa-exclamation-triangle text-blue-500 mr-2"></i>
+                            Las operaciones de resta validan stock suficiente
+                        </div>
+                    </div>
+
+                    <!-- Botones de acción -->
+                    <div class="flex justify-end gap-3 pt-5 mt-2 border-t border-gray-200 flex-shrink-0">
+                        <button type="button" onclick="closeBulkUpdateModal()"
+                            class="px-5 py-2.5 text-gray-600 font-medium hover:bg-gray-100 rounded-lg transition-colors border border-gray-300">
+                            <i class="fas fa-times mr-1"></i>Cancelar
+                        </button>
+                        <button type="submit"
+                            class="bg-orange-600 text-white px-8 py-2.5 rounded-lg font-bold hover:bg-orange-700 shadow-lg transition-all transform hover:scale-105 flex items-center">
+                            <i class="fas fa-save mr-2"></i>Actualizar Seleccionados
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 
@@ -370,9 +544,33 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, marge
         // --- INICIALIZACIÓN SELECT2 ---
         $(document).ready(function() {
             $('#bulk_product_select').select2({
-                placeholder: "Busca y selecciona productos...",
+                placeholder: "Buscar productos por nombre...",
                 closeOnSelect: false,
-                allowClear: true
+                allowClear: true,
+                width: '100%',
+                dropdownAutoWidth: true,
+                language: {
+                    noResults: function() {
+                        return "No se encontraron productos";
+                    }
+                }
+            });
+
+            // Actualizar contador de seleccionados
+            $('#bulk_product_select').on('change', function() {
+                const count = $(this).val()?.length || 0;
+                $('#selectedCount').text(count);
+            });
+
+            // Validación antes de enviar
+            $('form').on('submit', function(e) {
+                const priceMode = $('select[name="price_mode"]').val();
+                const stockMode = $('select[name="stock_mode"]').val();
+                const priceValue = $('input[name="price_value"]').val();
+                const stockValue = $('input[name="stock_value"]').val();
+              
+                
+                return true;
             });
         });
 
@@ -390,7 +588,7 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, marge
                 btn.name = 'update_product';
                 document.getElementById('prodId').value = product.id;
                 document.getElementById('prodNombre').value = product.nombre;
-                document.getElementById('prodDescripcion').value = product.descripcion;
+                document.getElementById('prodDescripcion').value = product.descripcion || '';
                 document.getElementById('prodCodigo').value = product.codigo_barra || '';
                 document.getElementById('prodCategoria').value = product.categoria_id;
                 document.getElementById('prodCosto').value = product.precio_costo;
@@ -425,6 +623,11 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, marge
         // --- MODAL MASIVO ---
         function openBulkUpdateModal() {
             document.getElementById('bulkUpdateModal').classList.remove('hidden');
+            // Resetear contador
+            setTimeout(() => {
+                const count = $('#bulk_product_select').val()?.length || 0;
+                $('#selectedCount').text(count);
+            }, 100);
         }
 
         function closeBulkUpdateModal() {
@@ -450,9 +653,7 @@ $all_products_list = $pdo->query("SELECT id, nombre, precio, precio_costo, marge
         // --- EXPORTACIÓN ---
         const Exporter = {
             exportPDF: () => {
-                const {
-                    jsPDF
-                } = window.jspdf;
+                const { jsPDF } = window.jspdf;
                 const doc = new jsPDF();
                 doc.text("Listado de Productos - Ferretería", 14, 15);
                 doc.autoTable({

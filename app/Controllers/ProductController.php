@@ -109,6 +109,8 @@ class ProductManager {
             $this->message = $this->formatMessage('El código de barras ya existe', 'error');
             return false;
         }
+
+        //
         
         $sql = "UPDATE productos SET 
             nombre = ?, descripcion = ?, precio = ?, stock = ?, 
