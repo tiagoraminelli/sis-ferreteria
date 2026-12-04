@@ -92,10 +92,10 @@ class ProductManager
         }
 
         $sql = "INSERT INTO productos (
-    nombre, descripcion, modelo, precio, stock, categoria_id,
-    marca_id, proveedor_id, codigo_barra, unidad_medida_id,
-    stock_minimo, ubicacion_deposito, precio_costo, margen_ganancia, activo
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            nombre, descripcion, modelo, precio, stock, categoria_id,
+            marca_id, proveedor_id, codigo_barra, unidad_medida_id,
+            stock_minimo, ubicacion_deposito, precio_costo, margen_ganancia, activo
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         $stmt = $this->pdo->prepare($sql);
 
@@ -137,15 +137,21 @@ class ProductManager
             return false;
         }
 
-        if (!empty($data['codigo_barra']) && $this->barcodeExists($data['codigo_barra'], $data['id'])) {
+        $productId = intval($data['id'] ?? 0);
+        $codigoBarra = trim((string) ($data['codigo_barra'] ?? ''));
+
+        if ($codigoBarra === '') {
+            $codigoBarra = $this->generateUniqueBarcode(12);
+        } elseif ($this->barcodeExists($codigoBarra, $productId)) {
             $this->message = $this->formatMessage('El código de barras ya existe', 'error');
             return false;
         }
 
         $sql = "UPDATE productos SET
-            nombre = ?, descripcion = ?, precio = ?, stock = ?,
-            categoria_id = ?, codigo_barra = ?, unidad_medida_id = ?,
-            stock_minimo = ?, precio_costo = ?, margen_ganancia = ?,
+            nombre = ?, descripcion = ?, modelo = ?, precio = ?, stock = ?,
+            categoria_id = ?, marca_id = ?, proveedor_id = ?, codigo_barra = ?,
+            unidad_medida_id = ?, stock_minimo = ?, ubicacion_deposito = ?,
+            precio_costo = ?, margen_ganancia = ?, activo = ?,
             updated_at = NOW()
             WHERE id = ?";
 
@@ -154,15 +160,20 @@ class ProductManager
         $params = [
             sanitize($data['nombre']),
             sanitize($data['descripcion'] ?? ''),
+            !empty($data['modelo']) ? sanitize($data['modelo']) : null,
             floatval($data['precio']),
             floatval($data['stock'] ?? 0),
             intval($data['categoria_id']),
-            !empty($data['codigo_barra']) ? sanitize($data['codigo_barra']) : null,
-            !empty($data['unidad_medida_id']) ? intval($data['unidad_medida_id']) : null,
+            !empty($data['marca_id']) ? intval($data['marca_id']) : null,
+            !empty($data['proveedor_id']) ? intval($data['proveedor_id']) : null,
+            sanitize($codigoBarra),
+            !empty($data['unidad_medida_id']) ? intval($data['unidad_medida_id']) : 1,
             floatval($data['stock_minimo'] ?? 0),
+            !empty($data['ubicacion_deposito']) ? sanitize($data['ubicacion_deposito']) : null,
             floatval($data['precio_costo'] ?? 0),
-            floatval($data['margen_ganancia'] ?? 0),
-            intval($data['id'])
+            floatval($data['margen_ganancia'] ?? 30),
+            isset($data['activo']) ? intval($data['activo']) : 1,
+            $productId
         ];
 
         if ($stmt->execute($params)) {
@@ -246,6 +257,8 @@ class ProductRepository
     private $currentPage = 1;
     private $itemsPerPage;
     private $filters = [];
+    private ?bool $hasMarcasTable = null;
+    private ?bool $hasProveedoresTable = null;
 
     public function __construct($pdo, $itemsPerPage = ITEMS_PER_PAGE)
     {
@@ -253,15 +266,44 @@ class ProductRepository
         $this->itemsPerPage = min($itemsPerPage, MAX_ITEMS_PER_PAGE);
     }
 
+    private function tableExists(string $tableName): bool
+    {
+        try {
+            $stmt = $this->pdo->prepare("SHOW TABLES LIKE ?");
+            $stmt->execute([$tableName]);
+            return (bool) $stmt->fetchColumn();
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    private function hasMarcas(): bool
+    {
+        if ($this->hasMarcasTable === null) {
+            $this->hasMarcasTable = $this->tableExists('marcas');
+        }
+        return $this->hasMarcasTable;
+    }
+
+    private function hasProveedores(): bool
+    {
+        if ($this->hasProveedoresTable === null) {
+            $this->hasProveedoresTable = $this->tableExists('proveedores');
+        }
+        return $this->hasProveedoresTable;
+    }
+
     /**
      * Configura los filtros de búsqueda
      */
-    public function setFilters($show_deleted = false, $search = '', $categoria_id = null)
+    public function setFilters($show_deleted = false, $search = '', $categoria_id = null, $proveedor_id = null, $marca_id = null)
     {
         $this->filters = [
             'show_deleted' => $show_deleted,
             'search' => $search,
-            'categoria_id' => $categoria_id
+            'categoria_id' => $categoria_id,
+            'proveedor_id' => $proveedor_id,
+            'marca_id' => $marca_id
         ];
     }
 
@@ -270,12 +312,18 @@ class ProductRepository
      */
     private function buildBaseQuery($countOnly = false)
     {
+        $marcaSelect = $this->hasMarcas() ? ', m.nombre as marca' : ', NULL as marca';
+        $marcaJoin = $this->hasMarcas() ? ' LEFT JOIN marcas m ON p.marca_id = m.id' : '';
+
+        $provSelect = $this->hasProveedores() ? ', pr.nombre as proveedor' : ', NULL as proveedor';
+        $provJoin = $this->hasProveedores() ? ' LEFT JOIN proveedores pr ON p.proveedor_id = pr.id' : '';
+
         $sql = $countOnly
             ? "SELECT COUNT(*) as total FROM productos p WHERE 1=1"
-            : "SELECT p.*, c.nombre as categoria, u.abreviatura as unidad
+            : "SELECT p.*, c.nombre as categoria, u.abreviatura as unidad{$marcaSelect}{$provSelect}
                FROM productos p
                LEFT JOIN categorias c ON p.categoria_id = c.id
-               LEFT JOIN unidades_medida u ON p.unidad_medida_id = u.id
+               LEFT JOIN unidades_medida u ON p.unidad_medida_id = u.id{$marcaJoin}{$provJoin}
                WHERE 1=1";
 
         $params = [];
@@ -287,14 +335,26 @@ class ProductRepository
         }
 
         if (!empty($this->filters['search'])) {
-            $sql .= " AND (p.nombre LIKE :search1 OR p.codigo_barra LIKE :search2)";
+            $sql .= " AND (p.nombre LIKE :search1 OR p.codigo_barra LIKE :search2 OR p.modelo LIKE :search3 OR p.descripcion LIKE :search4)";
             $params[':search1'] = "%{$this->filters['search']}%";
             $params[':search2'] = "%{$this->filters['search']}%";
+            $params[':search3'] = "%{$this->filters['search']}%";
+            $params[':search4'] = "%{$this->filters['search']}%";
         }
 
         if (!empty($this->filters['categoria_id'])) {
             $sql .= " AND p.categoria_id = :categoria_id";
             $params[':categoria_id'] = $this->filters['categoria_id'];
+        }
+
+        if (!empty($this->filters['proveedor_id'])) {
+            $sql .= " AND p.proveedor_id = :proveedor_id";
+            $params[':proveedor_id'] = $this->filters['proveedor_id'];
+        }
+
+        if (!empty($this->filters['marca_id'])) {
+            $sql .= " AND p.marca_id = :marca_id";
+            $params[':marca_id'] = $this->filters['marca_id'];
         }
 
         return ['sql' => $sql, 'params' => $params];

@@ -40,17 +40,107 @@ if (isset($_GET['delete_id']) && $can_manage_products) {
 
 // Configurar filtros y paginación
 $show_deleted = isset($_GET['show_deleted']) && $_GET['show_deleted'] == '1' && $is_admin;
-$search = $_GET['q'] ?? '';
+$search = trim((string) ($_GET['q'] ?? ''));
 $categoria_filtro = $_GET['categoria'] ?? '';
+$proveedor_filtro = $_GET['proveedor'] ?? '';
+$marca_filtro = $_GET['marca'] ?? '';
 $page = $_GET['page'] ?? 1;
 
 $productRepo->setFilters($show_deleted, $search, $categoria_filtro);
 $productos = $productRepo->getPaginatedProducts($page);
+
+// Respaldo de búsqueda por nombre, descripción, código o modelo si el repositorio no filtra descripción
+if ($search !== '') {
+    $needle = mb_strtolower($search, 'UTF-8');
+    $productos = array_values(array_filter($productos, function ($item) use ($needle) {
+        $nombre = mb_strtolower((string) ($item['nombre'] ?? ''), 'UTF-8');
+        $descripcion = mb_strtolower((string) ($item['descripcion'] ?? ''), 'UTF-8');
+        $codigo = mb_strtolower((string) ($item['codigo_barra'] ?? ''), 'UTF-8');
+        $modelo = mb_strtolower((string) ($item['modelo'] ?? ''), 'UTF-8');
+
+        return mb_strpos($nombre, $needle) !== false
+            || mb_strpos($descripcion, $needle) !== false
+            || mb_strpos($codigo, $needle) !== false
+            || mb_strpos($modelo, $needle) !== false;
+    }));
+}
+
+// Filtros adicionales en memoria para proveedor y marca si aún no están en ProductRepository
+if ($proveedor_filtro !== '') {
+    $productos = array_values(array_filter($productos, function ($item) use ($proveedor_filtro) {
+        return (string) ($item['proveedor_id'] ?? '') === (string) $proveedor_filtro;
+    }));
+}
+
+if ($marca_filtro !== '') {
+    $productos = array_values(array_filter($productos, function ($item) use ($marca_filtro) {
+        return (string) ($item['marca_id'] ?? '') === (string) $marca_filtro;
+    }));
+}
+
 $pagination = $productRepo->getPaginationInfo();
 
 // Datos auxiliares para filtros
 $categorias = $pdo->query("SELECT * FROM categorias ORDER BY nombre")->fetchAll();
 $unidades = $pdo->query("SELECT * FROM unidades_medida ORDER BY nombre")->fetchAll();
+
+$proveedores = [];
+try {
+    $proveedores = $pdo->query("SELECT id, nombre FROM proveedores ORDER BY nombre ASC")->fetchAll();
+} catch (Throwable $e) {
+    $proveedores = [];
+}
+
+$marcas = [];
+$hasMarcas = false;
+try {
+    $marcas = $pdo->query("SELECT id, nombre FROM marcas ORDER BY nombre ASC")->fetchAll();
+    $hasMarcas = true;
+} catch (Throwable $e) {
+    $marcas = [];
+    $hasMarcas = false;
+}
+
+$marcasMap = [];
+foreach ($marcas as $m) {
+    $marcasMap[(int) $m['id']] = $m['nombre'];
+}
+
+$proveedoresMap = [];
+foreach ($proveedores as $prov) {
+    $proveedoresMap[(int) $prov['id']] = $prov['nombre'];
+}
+
+// Conteos de existencias (productos activos) por categoría, marca y proveedor
+$catCounts = [];
+$provCounts = [];
+$marcaCounts = [];
+$selectMarcaCol = $hasMarcas ? 'marca_id' : 'NULL AS marca_id';
+
+$activeProductsMeta = $pdo->query("
+    SELECT categoria_id, proveedor_id, {$selectMarcaCol}
+    FROM productos
+    WHERE deleted_at IS NULL
+")->fetchAll(PDO::FETCH_ASSOC);
+
+foreach ($activeProductsMeta as $meta) {
+    $cId = (string) ($meta['categoria_id'] ?? '');
+    if ($cId !== '') {
+        $catCounts[$cId] = ($catCounts[$cId] ?? 0) + 1;
+    }
+
+    $pId = (string) ($meta['proveedor_id'] ?? '');
+    if ($pId !== '') {
+        $provCounts[$pId] = ($provCounts[$pId] ?? 0) + 1;
+    }
+
+    $mId = (string) ($meta['marca_id'] ?? '');
+    if ($mId !== '') {
+        $marcaCounts[$mId] = ($marcaCounts[$mId] ?? 0) + 1;
+    }
+}
+
+$totalActiveProducts = count($activeProductsMeta);
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -108,51 +198,114 @@ $unidades = $pdo->query("SELECT * FROM unidades_medida ORDER BY nombre")->fetchA
             <?php echo $message; ?>
         <?php endif; ?>
 
-        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 bg-white p-3 rounded-lg shadow-sm border border-gray-200 gap-2">
-            <h1 class="text-xl font-bold text-gray-800"><i class="fas fa-boxes mr-2 text-blue-600"></i>Catálogo</h1>
+        <!-- Encabezado del catálogo y acciones principales -->
+        <section class="mb-4 bg-white rounded-lg shadow-sm border border-gray-200">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-b border-gray-100">
+                <div>
+                    <h1 class="text-xl font-bold text-gray-800">
+                        <i class="fas fa-boxes mr-2 text-blue-600"></i>Catálogo
+                    </h1>
+                    <p class="text-xs text-gray-500 mt-1">Administración y consulta de productos</p>
+                </div>
 
-            <form action="" method="GET" class="flex-1 max-w-lg mx-0 md:mx-6 flex flex-col sm:flex-row gap-2 w-full">
-                <div class="flex flex-1 gap-2">
-                    <input type="text" name="q" value="<?php echo htmlspecialchars($search); ?>"
-                        class="flex-1 border border-gray-300 rounded px-3 py-1 text-sm focus:ring-2 focus:ring-blue-500"
-                        placeholder="Buscar... [F3]" id="search_input">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <?php if ($can_manage_products): ?>
+                        <a href="bulk_update.php" class="bg-orange-500 text-white px-3 py-2 rounded text-sm font-semibold hover:bg-orange-600 shadow-sm transition-all inline-flex items-center">
+                            <i class="fas fa-layer-group mr-2"></i>Actualización masiva
+                        </a>
+                        <a href="product_create.php" id="newProductBtn" class="bg-blue-600 text-white px-3 py-2 rounded text-sm font-semibold hover:bg-blue-700 shadow-sm inline-flex items-center">
+                            <i class="fas fa-plus mr-2"></i>Nuevo producto <span class="ml-1 text-blue-100 text-xs">F2</span>
+                        </a>
+                    <?php endif; ?>
 
-                    <select name="categoria" class="border border-gray-300 rounded px-3 py-1 text-sm">
-                        <option value="">Categorías</option>
-                        <?php foreach ($categorias as $cat): ?>
-                            <option value="<?php echo $cat['id']; ?>" <?php echo $categoria_filtro == $cat['id'] ? 'selected' : ''; ?>>
-                                <?php echo htmlspecialchars($cat['nombre']); ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
+                    <div class="flex items-center gap-1 pl-2 sm:border-l border-gray-200">
+                        <button onclick="Exporter.exportPDF()" class="h-9 w-9 inline-flex items-center justify-center rounded border border-gray-200 text-red-600 hover:bg-red-50 hover:border-red-200" title="Exportar PDF (datos básicos)" aria-label="Exportar PDF">
+                            <i class="fas fa-file-pdf"></i>
+                        </button>
+                        <button onclick="Exporter.exportExcel()" class="h-9 w-9 inline-flex items-center justify-center rounded border border-gray-200 text-green-600 hover:bg-green-50 hover:border-green-200" title="Exportar Excel" aria-label="Exportar Excel">
+                            <i class="fas fa-file-excel"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
 
-                    <button type="submit" class="bg-gray-200 px-3 py-1 rounded hover:bg-gray-300 text-gray-600"> Buscar
-                        <i class="fas fa-search"></i>
+            <!-- Búsqueda y filtros -->
+            <form action="" method="GET" class="p-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
+                    <div class="sm:col-span-2 xl:col-span-2">
+                        <label for="search_input" class="block text-xs font-medium text-gray-600 mb-1">Buscar producto</label>
+                        <input type="text" name="q" value="<?php echo htmlspecialchars($search); ?>"
+                            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            placeholder="Nombre, descripción o código... [F3]" id="search_input">
+                    </div>
+
+                    <div>
+                        <label for="categoria_filter" class="block text-xs font-medium text-gray-600 mb-1">Categoría</label>
+                        <select name="categoria" id="categoria_filter" class="w-full border border-gray-300 rounded-md px-2.5 py-2 text-sm bg-white">
+                            <option value="">Todas (<?php echo $totalActiveProducts; ?>)</option>
+                            <?php foreach ($categorias as $cat): ?>
+                                <?php $cCount = $catCounts[(string) $cat['id']] ?? 0; ?>
+                                <option value="<?php echo $cat['id']; ?>" <?php echo $categoria_filtro == $cat['id'] ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($cat['nombre']); ?> (<?php echo $cCount; ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+
+                    <?php if ($hasMarcas): ?>
+                        <div>
+                            <label for="marca_filter" class="block text-xs font-medium text-gray-600 mb-1">Marca</label>
+                            <select name="marca" id="marca_filter" class="w-full border border-gray-300 rounded-md px-2.5 py-2 text-sm bg-white">
+                                <option value="">Todas (<?php echo $totalActiveProducts; ?>)</option>
+                                <?php foreach ($marcas as $marca): ?>
+                                    <?php $mCount = $marcaCounts[(string) $marca['id']] ?? 0; ?>
+                                    <option value="<?php echo $marca['id']; ?>" <?php echo (string) $marca_filtro === (string) $marca['id'] ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($marca['nombre']); ?> (<?php echo $mCount; ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    <?php endif; ?>
+
+                    <div>
+                        <label for="proveedor_filter" class="block text-xs font-medium text-gray-600 mb-1">Proveedor</label>
+                        <select name="proveedor" id="proveedor_filter" class="w-full border border-gray-300 rounded-md px-2.5 py-2 text-sm bg-white">
+                            <option value="">Todos (<?php echo $totalActiveProducts; ?>)</option>
+                            <?php foreach ($proveedores as $prov): ?>
+                                <?php $pCount = $provCounts[(string) $prov['id']] ?? 0; ?>
+                                <option value="<?php echo $prov['id']; ?>" <?php echo (string) $proveedor_filtro === (string) $prov['id'] ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($prov['nombre']); ?> (<?php echo $pCount; ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+
+                <?php
+                $hasActiveFilters = ($search !== '')
+                    || ($categoria_filtro !== '')
+                    || ($marca_filtro !== '')
+                    || ($proveedor_filtro !== '');
+                $clearUrl = 'products.php' . ($show_deleted ? '?show_deleted=1' : '');
+                ?>
+
+                <div class="flex justify-end items-center gap-2 mt-3">
+                    <?php if ($hasActiveFilters): ?>
+                        <a href="<?php echo htmlspecialchars($clearUrl); ?>"
+                            class="inline-flex items-center justify-center bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 px-4 py-2 rounded-md text-sm font-medium transition-colors">
+                            <i class="fas fa-times mr-2"></i>Limpiar filtros
+                        </a>
+                    <?php endif; ?>
+
+                    <button type="submit" class="inline-flex items-center justify-center bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors">
+                        <i class="fas fa-search mr-2"></i>Aplicar filtros
                     </button>
                 </div>
+
             </form>
+        </section>
 
-            <div class="flex gap-2 w-full md:w-auto justify-end">
-                <?php if ($can_manage_products): ?>
-                    <a href="bulk_update.php" class="bg-orange-500 text-white px-3 py-1 rounded text-sm font-bold hover:bg-orange-600 shadow-sm transition-all inline-flex items-center">
-                        <i class="fas fa-layer-group mr-1"></i> Act. Masiva
-                    </a>
-                    <a href="product_create.php" id="newProductBtn" class="bg-blue-600 text-white px-3 py-1 rounded text-sm font-bold hover:bg-blue-700 shadow-sm inline-flex items-center">
-                        <i class="fas fa-plus mr-1"></i> [F2] Nuevo
-                    </a>
-                <?php endif; ?>
-
-                <button onclick="Exporter.exportPDF()" class="bg-red-600 text-white px-3 py-1 rounded text-sm font-bold hover:bg-red-700 shadow-sm">
-                    <i class="fas fa-file-pdf"></i>
-                </button>
-
-                <button onclick="Exporter.exportExcel()" class="bg-green-600 text-white px-3 py-1 rounded text-sm font-bold hover:bg-green-700 shadow-sm">
-                    <i class="fas fa-file-excel"></i>
-                </button>
-            </div>
-        </div>
-
-        <div class="bg-white rounded-lg shadow border border-gray-200 overflow-hidden">
+        <section class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
             <div class="overflow-x-auto max-h-[60vh]">
                 <table class="min-w-full divide-y divide-gray-200" id="products_table">
                     <thead class="bg-gray-50 sticky top-0 z-10 shadow-sm">
@@ -168,8 +321,21 @@ $unidades = $pdo->query("SELECT * FROM unidades_medida ORDER BY nombre")->fetchA
                     </thead>
                     <tbody class="bg-white divide-y divide-gray-200">
                         <?php foreach ($productos as $p): ?>
+                            <?php
+                            $marcaId = !empty($p['marca_id']) ? (int) $p['marca_id'] : '';
+                            $marcaNombre = $p['marca'] ?? ($marcaId !== '' ? ($marcasMap[$marcaId] ?? '') : '');
+                            $provId = !empty($p['proveedor_id']) ? (int) $p['proveedor_id'] : '';
+                            $provNombre = $p['proveedor'] ?? ($provId !== '' ? ($proveedoresMap[$provId] ?? '') : '');
+                            ?>
                             <tr class="group cursor-default hover:bg-blue-50 transition-colors <?php echo $p['deleted_at'] ? 'opacity-50 bg-gray-100' : ''; ?>"
-                                data-id="<?php echo $p['id']; ?>">
+                                data-id="<?php echo (int) $p['id']; ?>"
+                                data-nombre="<?php echo htmlspecialchars($p['nombre'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                data-descripcion="<?php echo htmlspecialchars($p['descripcion'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                data-codigo="<?php echo htmlspecialchars($p['codigo_barra'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                data-marca-id="<?php echo htmlspecialchars((string) $marcaId, ENT_QUOTES, 'UTF-8'); ?>"
+                                data-marca="<?php echo htmlspecialchars((string) $marcaNombre, ENT_QUOTES, 'UTF-8'); ?>"
+                                data-proveedor-id="<?php echo htmlspecialchars((string) $provId, ENT_QUOTES, 'UTF-8'); ?>"
+                                data-proveedor="<?php echo htmlspecialchars((string) $provNombre, ENT_QUOTES, 'UTF-8'); ?>">
                                 <td class="px-3 py-2 font-mono text-xs text-gray-500">
                                     <?php echo htmlspecialchars($p['codigo_barra'] ?: '-'); ?>
                                 </td>
@@ -215,14 +381,14 @@ $unidades = $pdo->query("SELECT * FROM unidades_medida ORDER BY nombre")->fetchA
                     </tbody>
                 </table>
             </div>
-        </div>
+        </section>
 
         <?php if ($pagination['total_pages'] > 1): ?>
-            <div class="flex justify-between items-center mt-4 bg-white p-3 rounded-lg shadow-sm border border-gray-200">
+            <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mt-4 bg-white px-4 py-3 rounded-lg shadow-sm border border-gray-200">
                 <div class="text-sm text-gray-600">Pág <?php echo $pagination['current_page']; ?> de <?php echo $pagination['total_pages']; ?></div>
-                <div class="flex gap-1">
+                <div class="flex flex-wrap gap-1">
                     <?php for ($i = max(1, $page - 2); $i <= min($pagination['total_pages'], $page + 2); $i++): ?>
-                        <a href="?page=<?php echo $i; ?>&q=<?php echo urlencode($search); ?>&categoria=<?php echo $categoria_filtro; ?>"
+                        <a href="?page=<?php echo $i; ?>&q=<?php echo urlencode($search); ?>&categoria=<?php echo urlencode($categoria_filtro); ?>&marca=<?php echo urlencode($marca_filtro); ?>&proveedor=<?php echo urlencode($proveedor_filtro); ?>"
                             class="pagination-item <?php echo $i == $page ? 'active' : 'hover:bg-gray-50'; ?> rounded">
                             <?php echo $i; ?>
                         </a>
@@ -244,6 +410,26 @@ $unidades = $pdo->query("SELECT * FROM unidades_medida ORDER BY nombre")->fetchA
         };
 
         const Exporter = {
+            getBasicPdfRows: () => {
+                const rows = [];
+                document.querySelectorAll('#products_table tbody tr').forEach(tr => {
+                    const marcaId = tr.dataset.marcaId || '-';
+                    const marcaNombre = tr.dataset.marca || '-';
+                    const provId = tr.dataset.proveedorId || '-';
+                    const provNombre = tr.dataset.proveedor || '-';
+
+                    rows.push([
+                        tr.dataset.id || '-',
+                        tr.dataset.nombre || '-',
+                        tr.dataset.descripcion || '-',
+                        tr.dataset.codigo || '-',
+                        marcaId !== '-' || marcaNombre !== '-' ? `${marcaId} - ${marcaNombre}` : '-',
+                        provId !== '-' || provNombre !== '-' ? `${provId} - ${provNombre}` : '-'
+                    ]);
+                });
+                return rows;
+            },
+
             getTableRows: () => {
                 const rows = [];
                 document.querySelectorAll('#products_table tbody tr').forEach(tr => {
@@ -267,17 +453,34 @@ $unidades = $pdo->query("SELECT * FROM unidades_medida ORDER BY nombre")->fetchA
                     Utils.showNotification('No se cargó la librería jsPDF', 'error');
                     return;
                 }
-                const { jsPDF } = window.jspdf;
-                const doc = new jsPDF();
-                doc.text('Catálogo de Productos', 14, 15);
+                const {
+                    jsPDF
+                } = window.jspdf;
+                const doc = new jsPDF({
+                    orientation: 'landscape'
+                });
+                doc.setFontSize(14);
+                doc.text('Listado Básico de Productos', 14, 15);
+                doc.setFontSize(9);
+                doc.text(`Generado: ${new Date().toLocaleString('es-AR')}`, 14, 21);
+
                 if (typeof doc.autoTable === 'function') {
                     doc.autoTable({
-                        startY: 22,
-                        head: [['Código', 'Descripción', 'Categoría', 'Costo', 'Precio', 'Stock']],
-                        body: Exporter.getTableRows()
+                        startY: 25,
+                        head: [
+                            ['ID', 'Nombre', 'Descripción', 'Código Barras', 'Marca (ID - Nombre)', 'Proveedor (ID - Nombre)']
+                        ],
+                        body: Exporter.getBasicPdfRows(),
+                        styles: {
+                            fontSize: 8,
+                            cellPadding: 2
+                        },
+                        headStyles: {
+                            fillColor: [37, 99, 235]
+                        }
                     });
                 }
-                doc.save('productos.pdf');
+                doc.save('productos_basico.pdf');
             },
 
             exportExcel: () => {
