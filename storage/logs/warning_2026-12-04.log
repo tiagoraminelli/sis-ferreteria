@@ -1,0 +1,9 @@
+[2026-12-04 15:39:31] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin@biblioteca.com","error":"Usuario o contraseña incorrectos"}
+[2026-12-04 15:40:31] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin@biblioteca.com","error":"Usuario o contraseña incorrectos"}
+[2026-12-04 15:40:49] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin@biblioteca.com","error":"Usuario o contraseña incorrectos"}
+[2026-12-04 15:40:52] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin@biblioteca.com","error":"Usuario o contraseña incorrectos"}
+[2026-12-04 15:46:04] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin@biblioteca.com","error":"Usuario o contraseña incorrectos"}
+[2026-12-04 15:46:59] [WARNING] [User:guest] [IP:::1] Usuario bloqueado por intentos fallidos {"username":"admin@biblioteca.com","attempts":5}
+[2026-12-04 15:46:59] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin@biblioteca.com","error":"Demasiados intentos fallidos. Intenta nuevamente en 15 minutos."}
+[2026-12-04 15:51:53] [WARNING] [User:guest] [IP:::1] Usuario bloqueado por intentos fallidos {"username":"admin@biblioteca.com","attempts":5}
+[2026-12-04 15:51:53] [WARNING] [User:guest] [IP:::1] Intento de login fallido {"username":"admin@biblioteca.com","error":"Demasiados intentos fallidos. Intenta nuevamente en 15 minutos."}
