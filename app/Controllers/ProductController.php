@@ -92,23 +92,29 @@ class ProductManager
         }
 
         $sql = "INSERT INTO productos (
-            nombre, descripcion, precio, stock, categoria_id,
-            codigo_barra, unidad_medida_id, stock_minimo, precio_costo, margen_ganancia
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    nombre, descripcion, modelo, precio, stock, categoria_id,
+    marca_id, proveedor_id, codigo_barra, unidad_medida_id,
+    stock_minimo, ubicacion_deposito, precio_costo, margen_ganancia, activo
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         $stmt = $this->pdo->prepare($sql);
 
         $params = [
             sanitize($data['nombre']),
             sanitize($data['descripcion'] ?? ''),
+            !empty($data['modelo']) ? sanitize($data['modelo']) : null,
             floatval($data['precio']),
             floatval($data['stock'] ?? 0),
             intval($data['categoria_id']),
+            !empty($data['marca_id']) ? intval($data['marca_id']) : null,
+            !empty($data['proveedor_id']) ? intval($data['proveedor_id']) : null,
             sanitize($codigoBarra),
-            !empty($data['unidad_medida_id']) ? intval($data['unidad_medida_id']) : null,
+            !empty($data['unidad_medida_id']) ? intval($data['unidad_medida_id']) : 1,
             floatval($data['stock_minimo'] ?? 0),
+            !empty($data['ubicacion_deposito']) ? sanitize($data['ubicacion_deposito']) : null,
             floatval($data['precio_costo'] ?? 0),
-            floatval($data['margen_ganancia'] ?? 0)
+            floatval($data['margen_ganancia'] ?? 30),
+            isset($data['activo']) ? intval($data['activo']) : 1
         ];
 
         if ($stmt->execute($params)) {
